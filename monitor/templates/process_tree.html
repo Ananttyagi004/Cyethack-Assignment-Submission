@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Latest Snapshot</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+        }
+        h2, h4 {
+            margin-bottom: 5px;
+        }
+        #meta {
+            margin-bottom: 15px;
+            font-size: 14px;
+            color: gray;
+        }
+        .process {
+            margin: 5px 0;
+        }
+        .main-process {
+            font-weight: bold;
+            cursor: pointer;
+            background-color: #f4f4f4;
+            padding: 5px;
+            border-radius: 5px;
+        }
+        .child-process {
+            margin-left: 20px;
+            display: none;
+            padding: 3px 0;
+        }
+        .toggle {
+            margin-right: 8px;
+            font-weight: bold;
+            color: blue;
+        }
+    </style>
+</head>
+<body>
+    <h2>Process Snapshot</h2>
+    <div id="meta">Loading...</div>
+    <div id="processContainer"></div>
+
+    <script>
+        const hostname = "{{ hostname }}";
+        
+        fetch(`http://127.0.0.1:8000/api/hosts/${hostname}/snapshot/latest/`)
+            .then(res => {
+                if (!res.ok) throw new Error("API fetch failed");
+                return res.json();
+            })
+            .then(data => {
+                const container = document.getElementById("processContainer");
+                const metaDiv = document.getElementById("meta");
+
+                // Show hostname + timestamp
+                metaDiv.innerHTML = `Hostname: <strong>${data.hostname}</strong> |
+                                     Timestamp: <strong>${data.captured_at}</strong>`;
+
+                // Convert flat list into parent-child mapping
+                const processes = data.processes || [];
+                const processMap = {};
+                processes.forEach(p => {
+                    processMap[p.pid] = { ...p, children: [] };
+                });
+
+                processes.forEach(p => {
+                    if (p.ppid && processMap[p.ppid]) {
+                        processMap[p.ppid].children.push(processMap[p.pid]);
+                    }
+                });
+
+                // Only main processes (those without a parent in the list)
+                const roots = processes.filter(p => !p.ppid || !processMap[p.ppid]);
+
+                roots.forEach(proc => {
+                    container.appendChild(createProcessElement(processMap[proc.pid]));
+                });
+            })
+            .catch(err => {
+                document.getElementById("meta").innerText = "Error: " + err;
+            });
+
+        function createProcessElement(proc) {
+            const wrapper = document.createElement("div");
+            wrapper.classList.add("process");
+
+            const header = document.createElement("div");
+            header.classList.add("main-process");
+
+            if (proc.children.length > 0) {
+                const toggle = document.createElement("span");
+                toggle.classList.add("toggle");
+                toggle.textContent = "+";
+                toggle.onclick = () => {
+                    toggle.textContent = toggle.textContent === "+" ? "-" : "+";
+                    childContainer.style.display = 
+                        childContainer.style.display === "none" ? "block" : "none";
+                };
+                header.appendChild(toggle);
+            } else {
+                const spacer = document.createElement("span");
+                spacer.style.display = "inline-block";
+                spacer.style.width = "16px";
+                header.appendChild(spacer);
+            }
+
+            header.appendChild(document.createTextNode(
+                `${proc.name} (PID: ${proc.pid}, CPU: ${proc.cpu_percent}%, Mem: ${proc.memory_bytes})`
+            ));
+            wrapper.appendChild(header);
+
+            const childContainer = document.createElement("div");
+            childContainer.classList.add("child-process");
+            proc.children.forEach(child => {
+                childContainer.appendChild(createProcessElement(child));
+            });
+            wrapper.appendChild(childContainer);
+
+            return wrapper;
+        }
+    </script>
+</body>
+</html>
